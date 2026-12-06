@@ -1,28 +1,227 @@
-name: Build APK
+name: Build SmartPasteKeyboard v2 APK
 on: [push]
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Extract project
+      - name: Extract base project
         run: |
           python3 -c "import zipfile, glob; zipfile.ZipFile(glob.glob('*.zip')[0]).extractall('.')"
           PROJ_DIR=$(dirname "$(find . -maxdepth 4 -name 'settings.gradle' | head -n 1)")
           if [ "$PROJ_DIR" != "." ] && [ -n "$PROJ_DIR" ]; then cp -rf "$PROJ_DIR"/* . ; fi
-      - name: Set up JDK 17
-        uses: actions/setup-java@v4
-        with:
-          java-version: '17'
-          distribution: 'temurin'
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.7'
-      - name: Build Debug APK
-        run: gradle assembleDebug
-      - name: Upload APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: SmartPasteKeyboard-APK
-          path: app/build/outputs/apk/debug/app-debug.apk
+      - name: Update Manifest and App Label
+        run: |
+          sed -i 's/كيبورد اللصق الذكي/كيبورد الكتابة واللصق الذكي/g' app/src/main/AndroidManifest.xml
+          sed -i 's/Theme.Material.Light.NoActionBar/Theme.Material.NoActionBar/g' app/src/main/AndroidManifest.xml
+      - name: Write MainActivity v2
+        run: |
+          cat << 'EOF' > app/src/main/java/com/helper/pastekeyboard/MainActivity.java
+          package com.helper.pastekeyboard;
+
+          import android.app.Activity;
+          import android.content.Context;
+          import android.content.Intent;
+          import android.content.SharedPreferences;
+          import android.graphics.Color;
+          import android.graphics.Typeface;
+          import android.graphics.drawable.GradientDrawable;
+          import android.os.Bundle;
+          import android.provider.Settings;
+          import android.text.InputType;
+          import android.util.TypedValue;
+          import android.view.Gravity;
+          import android.view.View;
+          import android.view.inputmethod.InputMethodManager;
+          import android.widget.Button;
+          import android.widget.EditText;
+          import android.widget.LinearLayout;
+          import android.widget.ScrollView;
+          import android.widget.TextView;
+          import android.widget.Toast;
+
+          public class MainActivity extends Activity {
+
+              private SharedPreferences prefs;
+              private Button btnOptSafe, btnOptHuman, btnOptFast;
+
+              @Override
+              protected void onCreate(Bundle savedInstanceState) {
+                  super.onCreate(savedInstanceState);
+                  prefs = getSharedPreferences("smart_kb_prefs", MODE_PRIVATE);
+
+                  ScrollView scroll = new ScrollView(this);
+                  scroll.setBackgroundColor(Color.parseColor("#0F172A"));
+
+                  LinearLayout root = new LinearLayout(this);
+                  root.setOrientation(LinearLayout.VERTICAL);
+                  int pad = dp(18);
+                  root.setPadding(pad, dp(28), pad, dp(28));
+
+                  LinearLayout headerCard = createCard("#1E293B", "#334155");
+                  TextView title = new TextView(this);
+                  title.setText("⌨️ كيبورد الكتابة واللصق الذكي v2");
+                  title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 21);
+                  title.setTypeface(null, Typeface.BOLD);
+                  title.setTextColor(Color.WHITE);
+                  title.setGravity(Gravity.CENTER);
+                  headerCard.addView(title);
+
+                  TextView subtitle = new TextView(this);
+                  subtitle.setText("لوحة مفاتيح عربية وإنجليزية متكاملة وخفيفة، مزوّدة بمحاكاة الكتابة البشرية، وحافظة متعددة لآخر 10 نصوص، وتحريك المؤشر بالمسطرة.");
+                  subtitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+                  subtitle.setTextColor(Color.parseColor("#CBD5E1"));
+                  subtitle.setGravity(Gravity.CENTER);
+                  subtitle.setPadding(0, dp(8), 0, 0);
+                  headerCard.addView(subtitle);
+                  root.addView(headerCard);
+
+                  addSpace(root, 14);
+
+                  Button btnEnable = createStyledButton("1️⃣ تفعيل الكيبورد من إعدادات النظام", "#2563EB");
+                  btnEnable.setOnClickListener(new View.OnClickListener() {
+                      @Override
+                      public void onClick(View v) {
+                          startActivity(new Intent(Settings.ACTION_INPUT_METHOD_SETTINGS));
+                      }
+                  });
+                  root.addView(btnEnable);
+
+                  addSpace(root, 10);
+
+                  Button btnSelect = createStyledButton("2️⃣ اختيار (كيبورد الكتابة واللصق الذكي)", "#059669");
+                  btnSelect.setOnClickListener(new View.OnClickListener() {
+                      @Override
+                      public void onClick(View v) {
+                          InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+                          if (imm != null) {
+                              imm.showInputMethodPicker();
+                          }
+                      }
+                  });
+                  root.addView(btnSelect);
+
+                  addSpace(root, 16);
+
+                  LinearLayout speedCard = createCard("#1E293B", "#334155");
+                  TextView speedTitle = new TextView(this);
+                  speedTitle.setText("⚙️ سرعة الكتابة التلقائية الافتراضية:");
+                  speedTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+                  speedTitle.setTypeface(null, Typeface.BOLD);
+                  speedTitle.setTextColor(Color.parseColor("#F8FAFC"));
+                  speedTitle.setPadding(0, 0, 0, dp(10));
+                  speedCard.addView(speedTitle);
+
+                  LinearLayout speedRow = new LinearLayout(this);
+                  speedRow.setOrientation(LinearLayout.HORIZONTAL);
+
+                  btnOptSafe = createSmallOption("🐢 آمن جداً");
+                  btnOptSafe.setOnClickListener(new View.OnClickListener() {
+                      @Override
+                      public void onClick(View v) { saveSpeed(140); }
+                  });
+
+                  btnOptHuman = createSmallOption("🚶 بشري متوازن");
+                  btnOptHuman.setOnClickListener(new View.OnClickListener() {
+                      @Override
+                      public void onClick(View v) { saveSpeed(85); }
+                  });
+
+                  btnOptFast = createSmallOption("⚡ سريع");
+                  btnOptFast.setOnClickListener(new View.OnClickListener() {
+                      @Override
+                      public void onClick(View v) { saveSpeed(35); }
+                  });
+
+                  speedRow.addView(btnOptSafe);
+                  speedRow.addView(btnOptHuman);
+                  speedRow.addView(btnOptFast);
+                  speedCard.addView(speedRow);
+                  root.addView(speedCard);
+
+                  updateSpeedButtons(prefs.getInt("typing_delay", 85));
+                  addSpace(root, 16);
+
+                  LinearLayout testCard = createCard("#1E293B", "#334155");
+                  TextView testLabel = new TextView(this);
+                  testLabel.setText("📝 مساحة تجربة الكيبورد (عربي / إنجليزي / لصق ذكي):");
+                  testLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+                  testLabel.setTypeface(null, Typeface.BOLD);
+                  testLabel.setTextColor(Color.parseColor("#F8FAFC"));
+                  testLabel.setPadding(0, 0, 0, dp(8));
+                  testCard.addView(testLabel);
+
+                  EditText testBox = new EditText(this);
+                  testBox.setHint("اضغط هنا لإظهار لوحة المفاتيح وتجربة الكتابة أو اللصق التلقائي...");
+                  testBox.setHintTextColor(Color.parseColor("#64748B"));
+                  testBox.setMinLines(4);
+                  testBox.setGravity(Gravity.TOP | Gravity.START);
+                  testBox.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+                  testBox.setPadding(dp(12), dp(12), dp(12), dp(12));
+                  testBox.setTextColor(Color.parseColor("#0F172A"));
+                  GradientDrawable boxBg = new GradientDrawable();
+                  boxBg.setColor(Color.parseColor("#F8FAFC"));
+                  boxBg.setCornerRadius(dp(10));
+                  testBox.setBackground(boxBg);
+                  testCard.addView(testBox);
+                  root.addView(testCard);
+
+                  scroll.addView(root);
+                  setContentView(scroll);
+              }
+
+              private void saveSpeed(int delay) {
+                  prefs.edit().putInt("typing_delay", delay).apply();
+                  updateSpeedButtons(delay);
+                  Toast.makeText(this, "تم حفظ السرعة الافتراضية", Toast.LENGTH_SHORT).show();
+              }
+
+              private void updateSpeedButtons(int delay) {
+                  styleOption(btnOptSafe, delay == 140);
+                  styleOption(btnOptHuman, delay == 85);
+                  styleOption(btnOptFast, delay == 35);
+              }
+
+              private Button createSmallOption(String text) {
+                  Button b = new Button(this);
+                  b.setText(text);
+                  b.setTextColor(Color.WHITE);
+                  b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+                  b.setTypeface(null, Typeface.BOLD);
+                  b.setAllCaps(false);
+                  LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, dp(40), 1.0f);
+                  p.setMargins(dp(3), 0, dp(3), 0);
+                  b.setLayoutParams(p);
+                  return b;
+              }
+
+              private void styleOption(Button b, boolean selected) {
+                  if (b == null) return;
+                  GradientDrawable bg = new GradientDrawable();
+                  bg.setColor(Color.parseColor(selected ? "#0284C7" : "#0F172A"));
+                  bg.setCornerRadius(dp(8));
+                  bg.setStroke(dp(1), Color.parseColor(selected ? "#38BDF8" : "#334155"));
+                  b.setBackground(bg);
+              }
+
+              private LinearLayout createCard(String bgHex, String strokeHex) {
+                  LinearLayout card = new LinearLayout(this);
+                  card.setOrientation(LinearLayout.VERTICAL);
+                  card.setPadding(dp(14), dp(14), dp(14), dp(14));
+                  GradientDrawable bg = new GradientDrawable();
+                  bg.setColor(Color.parseColor(bgHex));
+                  bg.setCornerRadius(dp(14));
+                  bg.setStroke(dp(1), Color.parseColor(strokeHex));
+                  card.setBackground(bg);
+                  return card;
+              }
+
+              private Button createStyledButton(String text, String hexColor) {
+                  Button btn = new Button(this);
+                  btn.setText(text);
+                  btn.setTextColor(Color.WHITE);
+                  btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+                  btn.setTypeface(null, Typeface.BOLD);
+                  btn.setAllCaps(false);
+                  btn.setPadding(dp(14), dp(13), dp(14), dp(13));
+                  GradientDrawable bg =
